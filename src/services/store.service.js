@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import Store from "../models/store.model.js";
 
 const DEFAULT_COUNTRY_CODE = "+91";
+const DEFAULT_DELIVERY_TIME = 30;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS_ROOT = path.resolve(__dirname, "../uploads");
@@ -42,12 +43,6 @@ const isBlank = (value) =>
 
 const toBool = (value) => value === true || value === "true";
 
-const assertObjectId = (id, label = "ID") => {
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    throw new Error(`Invalid ${label}`);
-  }
-};
-
 const normalizeCountryCode = (value) => {
   const code = clean(value);
 
@@ -60,15 +55,6 @@ const normalizeCountryCode = (value) => {
   }
 
   return normalized;
-};
-
-const withCountryCode = (store) => {
-  if (!store) return store;
-
-  return {
-    ...store,
-    countryCode: store.countryCode || DEFAULT_COUNTRY_CODE,
-  };
 };
 
 const removeFile = (fileUrl) => {
@@ -190,10 +176,36 @@ const parseTimings = (raw) => {
   });
 };
 
+const parseDeliveryTime = (value) => {
+  if (isBlank(value) || typeof value === "boolean") {
+    throw new Error("Delivery time is required");
+  }
+
+  const minutes = Number(value);
+
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    throw new Error(
+      "Delivery time must be a whole number between 1 and 1440 minutes",
+    );
+  }
+
+  return minutes;
+};
+
+const withStoreDefaults = (store) => {
+  if (!store) return store;
+
+  return {
+    ...store,
+    countryCode: store.countryCode || DEFAULT_COUNTRY_CODE,
+    delivery_time: store.delivery_time ?? DEFAULT_DELIVERY_TIME,
+  };
+};
+
 const getExistingStore = async () => {
   const store = await Store.findOne().lean();
 
-  return withCountryCode(store);
+  return withStoreDefaults(store);
 };
 
 export const StoreService = {
@@ -225,6 +237,7 @@ export const StoreService = {
       address: clean(body.address),
       location,
       countryCode: normalizeCountryCode(body.countryCode),
+      delivery_time: parseDeliveryTime(body.delivery_time),
     };
 
     // Optional text fields
@@ -254,7 +267,7 @@ export const StoreService = {
 
     const created = await Store.create(doc);
 
-    return withCountryCode(created.toObject());
+    return withStoreDefaults(created.toObject());
   },
 
   getStore: async () => {
@@ -337,8 +350,13 @@ export const StoreService = {
       }
     }
 
+    // Update delivery time (in minutes)
+    if (body.delivery_time !== undefined) {
+      $set.delivery_time = parseDeliveryTime(body.delivery_time);
+    }
+
     if (!Object.keys($set).length) {
-      return withCountryCode(store.toObject());
+      return withStoreDefaults(store.toObject());
     }
 
     const updated = await Store.findByIdAndUpdate(
@@ -353,7 +371,7 @@ export const StoreService = {
     // Delete old images only after successful DB update
     filesToDelete.forEach(removeFile);
 
-    return withCountryCode(updated);
+    return withStoreDefaults(updated);
   },
 
   deleteStore: async () => {
