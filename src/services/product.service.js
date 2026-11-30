@@ -4,8 +4,11 @@ import Category from "../models/category.model.js";
 import ProductVariant from "../models/productVariant.model.js";
 import VariantType from "../models/variantType.model.js";
 import VariantOption from "../models/variantOption.model.js";
+import Store from "../models/store.model.js";
 import { paginateAggregate } from "./pagination.service.js";
 import NotifyMeService from "./notify-me.service.js";
+
+const DEFAULT_DELIVERY_TIME = 30;
 
 const normalizeName = (value) => String(value).trim();
 const normalizeSku = (s) =>
@@ -242,6 +245,12 @@ const validateVariants = async (variantTypes, variants) => {
       }
     });
   });
+};
+
+const getDeliveryTime = async () => {
+  const store = await Store.findOne().select("delivery_time").lean();
+  const value = Number(store?.delivery_time);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_DELIVERY_TIME;
 };
 
 export const ProductService = {
@@ -512,6 +521,8 @@ export const ProductService = {
     if (!product) throw new Error("Product not found");
     if (product.status !== "active") throw new Error("Product not found");
 
+    const delivery_time = await getDeliveryTime();
+
     // notify-me info (only when we know the user)
     const notifyRows = user_id
       ? await NotifyMeService.getUserRequests({
@@ -546,6 +557,7 @@ export const ProductService = {
         status: product.status,
         category: product.category_id,
         unit: product.unit,
+        delivery_time,
         hasVariants: false,
         ...notifyFields(null),
         variantTypes: [],
@@ -584,6 +596,7 @@ export const ProductService = {
         status: product.status,
         category: product.category_id,
         unit: product.unit,
+        delivery_time,
         hasVariants: true,
         variantTypes: product.variantTypes,
         imageGroupType: null,
@@ -691,6 +704,7 @@ export const ProductService = {
       status: product.status,
       category: product.category_id,
       unit: product.unit,
+      delivery_time,
       hasVariants: true,
       variantTypes: product.variantTypes,
       imageGroupType:
@@ -721,6 +735,9 @@ export const ProductService = {
       status,
     });
 
+    const delivery_time = await getDeliveryTime();
+    result.data = result.data.map((p) => ({ ...p, delivery_time }));
+    
     // notify-me enrichment only when we know the user
     if (!user_id) return result;
 
